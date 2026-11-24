@@ -41,10 +41,12 @@ vignettes/*.pdf
 
 # pkgdown site
 docs/
-
+data
 # translation temp files
 po/*~
 
 # RStudio Connect folder
 rsconnect/
 .DS_Store
+.env
+.aider*
