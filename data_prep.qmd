@@ -21,46 +21,20 @@ sys_clink  <- function(from, to){
 
 Create link to raw data
 ```{r}
-file.path("/Users", whoami(), "data", "raw", "imdb") %>% 
+file.path("/Users", whoami(), "data", "pick2" ) %>% 
   sys_clink(., 'data')
 ```
 
 Raw data location folder
 
 ```{r}
-pick2 <- leer('data')
-pick2$list()
-```
-
-Connect to a Postgres database
-
-```{r}
-# pg <- leer("postgres", database = "postgres", port = 5432, 
-#            host = "localhost", 
-#            user = "postgres")$con()
-```
-
-Create a new database
-
-```{r}
-# DBI::dbExecute(pg, "CREATE DATABASE pick2")
-# DBI::dbExecute(pg, "CREATE DATABASE imdb")
-```
-
-Remove connection
-
-```{r}
-# rm(pg)
+pick2_dir <- file.path("/Users", whoami(), "data", "raw", 'imdb' )
 ```
 
 Connect to the new database
 
 ```{r}
-con_imdb <- leer("imdb", 
-            database = "postgres", 
-            port = 5432, 
-            host = "localhost", 
-            user = "postgres")
+con_imdb <- leer("data/imdb.db") 
 
 ## Write data to a new database
 # for (file in list.files(pick2_dir, full.names = TRUE)) {
@@ -70,12 +44,15 @@ con_imdb <- leer("imdb",
 # }  
 
 con_imdb$list()
+
+con_250 <- leer("data/m250.db") 
+
 ```
 
 Prepare first 250 movies for user data collection
 
 ```{r}
-m250 <- con_imdb$leer("250") %>% 
+m250 <- con_imdb$leer("250") %>% collect() %>% 
   mutate(fl250 = "Y",
          title_join = str_to_lower(name) %>%
            str_replace_all("[^[:alnum:]]", ""))
@@ -83,90 +60,30 @@ m250 <- con_imdb$leer("250") %>%
 imdb_link <- "https://www.imdb.com/title/"
 
 movies250 <- con_imdb$leer("title_basics") %>%  
-  filter( titleType %in% c("movie", "tvMovie")) %>%
+  filter( titleType %in% c("movie", "tvMovie")) %>% 
   mutate(year = as.numeric(na_if(startYear, "\\N")),
          dur = as.numeric(na_if(runtimeMinutes, "\\N")),
-         genres = ifelse(genres == "\\N", "", genres ),
-         title_join = str_to_lower(primaryTitle) |>  
-           str_replace_all("[^[:alnum:]]", "")) %>%
-  filter(year >= 1900 & year <= 2025) %>%
-  select(tconst, titleType, primaryTitle, genres, year, title_join) %>%
-#   # ADD IMDB raitings
-   left_join(con_imdb$leer("title_ratings"), by = c("tconst")) %>% 
+         genres = ifelse(genres == "\\N", "", genres ) ) %>%
+  filter(year >= 1900 & year <= 2025) %>% 
+  select(tconst, titleType, primaryTitle, genres, year) %>%
+  # ADD IMDB raitings
+  left_join(con_imdb$leer("title_ratings"), by = c("tconst")) %>% 
   mutate(rate = as.numeric(averageRating),
          votes = as.numeric(numVotes),
          link = paste0(imdb_link, tconst)) %>%
+  collect() %>% 
+  mutate(title_join = str_to_lower(primaryTitle) |>  
+           str_replace_all("[^[:alnum:]]", "")) %>% 
   # ADD 250 popular movies
   inner_join(m250,
              by = c("year", "title_join" )) %>%
   select(-c("averageRating", "numVotes", "name")) %>%
   filter(fl250 == "Y") %>% 
-  collect() %>% 
   select(-c("fl250")) %>% 
   arrange(is.na(rate), desc(rate),  desc(year), desc(votes))  
 
 # Check what movies did not match
 # m250 %>% collect() %>% left_join(movies250, by = c("title_join", "year")) %>% view()
- 
-view(movies250) 
-```
-
-Search and scrape data using bing and python
-
-```{r}
-query <- "Finding HAPPY 2025 movie" 
-
-url_img <- paste0(
-  "https://www.bing.com/images/search?q=",
-  URLencode(paste(query, "poster"))
-)
-
-url_country <- paste0(
-  "https://www.bing.com/search?q=",
-  URLencode(paste(query, "country origin"))
-)
-
-html_img <- system2(
-  "curl",
-  c(
-    "-L",
-    "--user-agent", "Mozilla/5.0", 
-    url_img
-  ),
-  stdout = TRUE
-)
-
-html_country <- system2(
-  "curl",
-  c(
-    "-L",
-    "--user-agent", "Mozilla/5.0",
-    url_country
-  ),
-  stdout = TRUE
-)
-
-html_img_data <- paste(html_img, collapse = "\n")
-html_country_data <- paste(html_country, collapse = "\n")
-
-scripts$get_images(html_img_data) %>% length()
-
-scripts$OLLAMA_MODEL
-```
-
-```{python}
-import ollama
-
-# Start a conversation with your local model
-response = ollama.chat(
-    model="llama3.1:latest",
-    messages=[
-        {
-            "role": "user",
-            "content": "Hello! Who are you?"
-        }
-    ]
-)
-
-print(response.message.content)
+con_250$write(movies250, 'movies250', overwrite = TRUE)  
+con_250$list()
 ```
